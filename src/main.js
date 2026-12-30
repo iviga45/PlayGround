@@ -83,6 +83,7 @@ const researched=new Set(['industry','power','logistics']);
 renderBuild();$$('#dockTabs button').forEach(b=>b.onclick=()=>{$$('#dockTabs button').forEach(x=>x.classList.remove('active'));b.classList.add('active');activeTab=b.dataset.tab;selectedBuild=null;preview.visible=false;renderBuild()});
 const preview=new THREE.Group();const previewBase=new THREE.Mesh(new THREE.BoxGeometry(4.4,.16,4.4),new THREE.MeshBasicMaterial({color:0x57e876,transparent:true,opacity:.3,wireframe:true}));preview.add(previewBase);const previewCore=new THREE.Mesh(new THREE.BoxGeometry(2.6,1.4,2.6),new THREE.MeshBasicMaterial({color:0x57e876,transparent:true,opacity:.18}));previewCore.position.y=.8;preview.add(previewCore);scene.add(preview);preview.visible=false;let previewValid=false,previewPoint=new THREE.Vector3();
 const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();let hoverBuilding=null,dragging=false,dragStart=null,lastPointer=null;
+const activePointers=new Map();let pinchStart=null,pinchPanning=false;
 function screenRay(e){const r=canvas.getBoundingClientRect();pointer.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height*2-1));raycaster.setFromCamera(pointer,camera)}
 function affordable(type){return Object.entries(costs[type]||{}).every(([id,n])=>(resources[id]||0)>=n)}
 function spend(type){if(!affordable(type)){notify('Недостаточно ресурсов для строительства');return false}for(const [id,n] of Object.entries(costs[type]||{}))resources[id]-=n;syncResources();return true}
@@ -91,10 +92,44 @@ function canPlace(type,x,z){const radius=footprint(type);return structures.every
 function updatePreview(e){if(!selectedBuild)return;screenRay(e);const hit=raycaster.intersectObject(ground)[0];if(!hit)return;const snap=selectedBuild==='Conveyor'||selectedBuild==='Pole'?2:4;const x=Math.round(hit.point.x/snap)*snap,z=Math.round(hit.point.z/snap)*snap;preview.position.set(x,0,z);preview.rotation.y=rotation;previewPoint.set(x,0,z);previewValid=canPlace(selectedBuild,x,z)&&affordable(selectedBuild);const c=previewValid?0x54f27b:0xff4242;previewBase.material.color.setHex(c);previewCore.material.color.setHex(c)}
 function placeBuilding(){if(!selectedBuild||!preview.visible)return;if(!previewValid){notify(affordable(selectedBuild)?'Место занято — выберите свободную клетку':'Не хватает ресурсов');return}const type=selectedBuild;if(!spend(type))return;addBuilding(type,previewPoint.x,previewPoint.z,rotation);notify(`${labels[type]} построен${type==='Conveyor'?'а':''}`);updatePower(true);renderQuests()}
 function selectStructure(g){selectedObject=g;const d=g.userData;$('#selectedName').textContent=labels[d.type]||d.type;$('#selectedType').textContent=d.type==='Conveyor'?'ЛОГИСТИКА':'ПРОМЫШЛЕННЫЙ ОБЪЕКТ';$('#selectedLevel').textContent=`УРОВЕНЬ ${d.level}`;$('#selectedStatus').textContent=d.active?'РАБОТАЕТ':'НЕТ ЭНЕРГИИ';$('#healthFill').style.width=`${Math.max(0,d.hp/d.maxHp*100)}%`;$('#selectionCard').classList.add('show')}
-function handlePointerDown(e){if(e.button!==undefined&&e.button!==0)return;dragging=true;dragStart={x:e.clientX,y:e.clientY};lastPointer={x:e.clientX,y:e.clientY};canvas.setPointerCapture?.(e.pointerId)}
-function handlePointerMove(e){if(dragging&&lastPointer){const dx=e.clientX-lastPointer.x;cameraAngle-=dx*.006;lastPointer={x:e.clientX,y:e.clientY}}screenRay(e);const hit=raycaster.intersectObjects(structures,true)[0];hoverBuilding=hit?.object.userData.building||null;if(selectedBuild)updatePreview(e)}
-function handlePointerUp(e){if(!dragging)return;dragging=false;const moved=Math.hypot(e.clientX-dragStart.x,e.clientY-dragStart.y);if(moved>8)return;if(selectedBuild){screenRay(e);const hit=raycaster.intersectObject(ground)[0];if(hit){updatePreview(e);placeBuilding()}return}screenRay(e);const hit=raycaster.intersectObjects(structures,true)[0];const g=hit?.object.userData.building;if(g)selectStructure(g);else if(scanMode){const found=deposits.filter(d=>!d.userData.revealed&&d.position.distanceTo(new THREE.Vector3(previewPoint.x,0,previewPoint.z))<12)[0];if(found){found.userData.revealed=true;found.visible=true;resourcesFound++;notify(`Обнаружено месторождение: ${found.userData.resource==='ore'?'железная руда':found.userData.resource==='crystal'?'кристалл':'лом'}`)}else notify('Сканирование: рядом нет сигналов');scanMode=false}}
-canvas.addEventListener('pointerdown',handlePointerDown);canvas.addEventListener('pointermove',handlePointerMove);canvas.addEventListener('pointerup',handlePointerUp);canvas.addEventListener('pointercancel',()=>dragging=false);
+function handlePointerDown(e){
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  canvas.setPointerCapture?.(e.pointerId);e.preventDefault();
+  if(e.pointerType==='touch'&&activePointers.size===1){dragging=true;dragStart={x:e.clientX,y:e.clientY};lastPointer={x:e.clientX,y:e.clientY};pinchStart=null}
+  else if(e.pointerType==='touch'&&activePointers.size===2){
+    dragging=false;pinchPanning=false;const points=[...activePointers.values()];
+    pinchStart={distance:Math.hypot(points[1].x-points[0].x,points[1].y-points[0].y),center:{x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2},cameraDistance};
+  }else if(e.pointerType==='mouse'){dragging=true;dragStart={x:e.clientX,y:e.clientY};lastPointer={x:e.clientX,y:e.clientY}}
+}
+function handlePointerMove(e){
+  if(activePointers.has(e.pointerId))activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  e.preventDefault?.();
+  if(e.pointerType==='touch'&&activePointers.size>=2&&pinchStart){
+    const points=[...activePointers.values()].slice(0,2),distance=Math.hypot(points[1].x-points[0].x,points[1].y-points[0].y);
+    cameraDistance=Math.max(22,Math.min(82,pinchStart.cameraDistance*pinchStart.distance/Math.max(distance,1)));
+    const center={x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2},dx=center.x-pinchStart.center.x,dy=center.y-pinchStart.center.y;
+    if(Math.hypot(dx,dy)>3||pinchPanning){pinchPanning=true;const scale=.016*(cameraDistance/55);target.x-=dx*scale*Math.cos(cameraAngle);target.z-=dx*scale*Math.sin(cameraAngle);target.x+=dy*scale*Math.sin(cameraAngle);target.z-=dy*scale*Math.cos(cameraAngle);pinchStart.center=center}
+  }else if(dragging&&lastPointer){
+    const dx=e.clientX-lastPointer.x,dy=e.clientY-lastPointer.y;
+    if(e.pointerType==='touch'){
+      const distance=Math.hypot(e.clientX-dragStart.x,e.clientY-dragStart.y);
+      if(distance>8){const scale=.018*(cameraDistance/55);cameraAngle-=dx*.006;target.x-=dy*Math.sin(cameraAngle)*scale*4;target.z-=dy*Math.cos(cameraAngle)*scale*4;target.x+=dx*Math.sin(cameraAngle)*scale*4;target.z-=dx*Math.cos(cameraAngle)*scale*4}
+    }else cameraAngle-=dx*.006;
+    lastPointer={x:e.clientX,y:e.clientY};
+  }
+  screenRay(e);const hit=raycaster.intersectObjects(structures,true)[0];hoverBuilding=hit?.object.userData.building||null;if(selectedBuild)updatePreview(e);
+}
+function handlePointerUp(e){
+  const wasPinching=activePointers.size>1,moved=dragStart?Math.hypot(e.clientX-dragStart.x,e.clientY-dragStart.y):0;
+  activePointers.delete(e.pointerId);dragging=false;
+  if(wasPinching||activePointers.size>0||moved>8){dragStart=null;lastPointer=null;pinchStart=activePointers.size===1?null:pinchStart;return}
+  if(selectedBuild){screenRay(e);const hit=raycaster.intersectObject(ground)[0];if(hit){updatePreview(e);placeBuilding()}return}
+  screenRay(e);const hit=raycaster.intersectObjects(structures,true)[0];const g=hit?.object.userData.building;if(g)selectStructure(g);else if(scanMode){const found=deposits.filter(d=>!d.userData.revealed&&d.position.distanceTo(new THREE.Vector3(previewPoint.x,0,previewPoint.z))<12)[0];if(found){found.userData.revealed=true;found.visible=true;resourcesFound++;notify(`Обнаружено месторождение: ${found.userData.resource==='ore'?'железная руда':found.userData.resource==='crystal'?'кристалл':'лом'}`)}else notify('Сканирование: рядом нет сигналов');scanMode=false}
+  dragStart=null;lastPointer=null;
+}
+function handlePointerCancel(e){activePointers.delete(e.pointerId);dragging=false;dragStart=null;lastPointer=null;if(activePointers.size<2)pinchStart=null}
+canvas.addEventListener('pointerdown',handlePointerDown,{passive:false});canvas.addEventListener('pointermove',handlePointerMove,{passive:false});canvas.addEventListener('pointerup',handlePointerUp);canvas.addEventListener('pointercancel',handlePointerCancel);
 addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r'&&selectedBuild){rotation=(rotation+Math.PI/2)%(Math.PI*2);preview.rotation.y=rotation}if(e.key==='Escape'){selectedBuild=null;preview.visible=false;$('#modal').classList.remove('open')}});
 $('#selectionClose').onclick=()=>$('#selectionCard').classList.remove('show');$('#upgradeBtn').onclick=()=>upgradeSelected();$('#demolishBtn').onclick=()=>demolishSelected();
 function upgradeSelected(){if(!selectedObject)return;const d=selectedObject.userData;const costIron=45*d.level,costGear=2*d.level;if(resources.iron<costIron||resources.gear<costGear){notify(`Нужно ${costIron} железа и ${costGear} шестерни`);return}resources.iron-=costIron;resources.gear-=costGear;d.level++;d.maxHp+=25;d.hp=d.maxHp;d.efficiency=1+(d.level-1)*.22;const module=box(selectedObject,[.65,.65,.65],[1.45,2.4,1.45],d.level%2?shared.orange:shared.blue);module.userData.building=selectedObject;selectStructure(selectedObject);syncResources();notify(`${labels[d.type]} улучшен до уровня ${d.level}`)}
@@ -126,7 +161,7 @@ function updateCamera(){const cos=Math.cos(cameraAngle),sin=Math.sin(cameraAngle
 function resize(){const w=innerWidth,h=innerHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h,false)}
 addEventListener('resize',resize);resize();updateCamera();updatePower();renderQuests();
 
-canvas.addEventListener('wheel',e=>{e.preventEvent?.();cameraDistance=Math.max(22,Math.min(82,cameraDistance+e.deltaY*.025))},{passive:false});
+canvas.addEventListener('wheel',e=>{e.preventDefault();cameraDistance=Math.max(22,Math.min(82,cameraDistance+e.deltaY*.025));},{passive:false});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 
 function drawMinimap(){const map=$('#map'),ctx=map.getContext('2d');ctx.clearRect(0,0,160,160);ctx.fillStyle='#15252a';ctx.fillRect(0,0,160,160);ctx.strokeStyle='rgba(117,174,184,.12)';ctx.lineWidth=1;for(let i=0;i<160;i+=20){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,160);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(160,i);ctx.stroke()}for(const g of structures){const x=80+g.position.x*1.25,y=80+g.position.z*1.25;ctx.fillStyle=g.userData.type==='Turret'?'#ff7440':g.userData.active?'#64d8bf':'#7e6c61';ctx.fillRect(x-2,y-2,4,4)}for(const e of enemies){const x=80+e.group.position.x*1.25,y=80+e.group.position.z*1.25;ctx.fillStyle='#ef4b3f';ctx.beginPath();ctx.arc(x,y,2.5,0,Math.PI*2);ctx.fill()}ctx.strokeStyle='#ffb25f';ctx.beginPath();ctx.arc(80,80,46,0,Math.PI*2);ctx.stroke()}
@@ -144,7 +179,7 @@ $('#mobileRotate').onclick=()=>{if(selectedBuild){rotation=(rotation+Math.PI/2)%
 $('#mobileBuild').onclick=()=>$('.bottom-ui').classList.toggle('mobile-open');
 
 let joy=null;
-const joystick=$('#joystick');joystick?.addEventListener('pointerdown',e=>{joy={x:e.clientX,y:e.clientY};joystick.setPointerCapture?.(e.pointerId)});
+const joystick=$('#joystick');joystick?.addEventListener('pointerdown',e=>{joy={x:e.clientX,y:e.clientY};joystick.setPointerCapture?.(e.pointerId);e.preventDefault();});
 joystick?.addEventListener('pointermove',e=>{if(!joy)return;let dx=e.clientX-joy.x,dy=e.clientY-joy.y;const l=Math.hypot(dx,dy);if(l>32){dx*=32/l;dy*=32/l}joystick.querySelector('i').style.transform=`translate(${dx}px,${dy}px)`;cameraAngle+=dx*.012;target.x-=dy*Math.sin(cameraAngle)*.025;target.z-=dy*Math.cos(cameraAngle)*.025});
 joystick?.addEventListener('pointerup',()=>{joy=null;joystick.querySelector('i').style.transform='translate(0,0)'});
 
