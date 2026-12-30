@@ -18,8 +18,11 @@ cd "$APP_DIR"
 needs_build=false
 if [[ ! -f "$APP_DIR/dist/index.html" ]]; then
   needs_build=true
-elif run_timed find "$APP_DIR/src" "$APP_DIR/index.html" "$APP_DIR/package.json" "$APP_DIR/package-lock.json" -type f -newer "$APP_DIR/dist/index.html" -print -quit | grep -q .; then
-  needs_build=true
+else
+  changed_files="$(run_timed find "$APP_DIR/src" "$APP_DIR/index.html" "$APP_DIR/package.json" "$APP_DIR/package-lock.json" -type f -newer "$APP_DIR/dist/index.html" -print -quit)"
+  if [[ -n "$changed_files" ]]; then
+    needs_build=true
+  fi
 fi
 if [[ "$needs_build" == true ]]; then
   run_timed npm run build
