@@ -28,6 +28,7 @@ app.innerHTML = `
   <div class="powerbar"><span>GRID STATUS</span><div><i id="gridFill"></i></div><b id="gridText">164 / 240 MW</b></div>
   <div id="toast" class="toast">SYSTEM READY — BUILD MODE ACTIVE</div>
   <button id="craftBtn" class="craft">CRAFT</button>
+  <div class="mobile-actions"><button id="mobileBuild" class="primary">⌂<span>BUILD</span></button><button id="mobileScan">⌖<span>SCAN</span></button><button id="mobileMenu">≡<span>MENU</span></button></div>
   <div id="tooltip"></div>
 </div>`;
 
@@ -37,6 +38,11 @@ const buildings = {
  defense:[['Auto Turret','22 MW','TRRT',190],['Wall','Structural','WALL',30],['Shield Core','60 MW','SHLD',320],['Repair Bot','18 MW','ROBT',150]]
 };
 let selectedTab='industry', buildType=null;
+const mobileBuild=document.querySelector('#mobileBuild');
+const buildMenu=document.querySelector('.build-menu');
+mobileBuild.onclick=()=>{buildMenu.classList.toggle('mobile-open');document.querySelectorAll('.mode').forEach(x=>x.classList.remove('active'));};
+document.querySelector('#mobileScan').onclick=()=>toast('SCAN MODE ACTIVE');
+document.querySelector('#mobileMenu').onclick=()=>{document.querySelector('.object-panel').classList.toggle('mobile-open')};
 const buildCards=document.querySelector('#buildCards');
 function renderCards(){buildCards.innerHTML='';buildings[selectedTab].forEach((b,i)=>{const el=document.createElement('button');el.className='card'+(i===0?' active':'');el.innerHTML=`<div class="icon ${selectedTab}"><span>${b[2]}</span></div><div><b>${b[0]}</b><small>${b[1]} · COST ${b[3]}</small></div>`;el.onclick=()=>{document.querySelectorAll('.card').forEach(x=>x.classList.remove('active'));el.classList.add('active');buildType=b;toast('PLACEMENT: '+b[0].toUpper());};buildCards.appendChild(el);});}
 renderCards();document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('active'));b.classList.add('active');selectedTab=b.dataset.tab;renderCards();});
