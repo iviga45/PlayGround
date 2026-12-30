@@ -80,7 +80,7 @@ function tileAt(px,py,d){let x=Math.floor((px-d.ox)/d.tile),y=Math.floor((py-d.o
   canvas.addEventListener('pointermove',e=>{const r=canvas.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top;mouse.inside=true;if(camera.pointerId===e.pointerId&&camera.dragging){const dx=e.clientX-camera.lastX,dy=e.clientY-camera.lastY;if(Math.hypot(e.clientX-camera.startX,e.clientY-camera.startY)>8)camera.moved=true;const d=dims();camera.x-=dx/d.tile;camera.y-=dy/d.tile;camera.lastX=e.clientX;camera.lastY=e.clientY}});
   canvas.addEventListener('pointerleave',()=>{if(!camera.dragging)mouse.inside=false});
   canvas.addEventListener('pointerdown',e=>{if(document.getElementById('modal').classList.contains('open'))document.getElementById('modal').classList.remove('open');camera.dragging=true;camera.pointerId=e.pointerId;camera.startX=e.clientX;camera.startY=e.clientY;camera.lastX=e.clientX;camera.lastY=e.clientY;camera.moved=false;canvas.setPointerCapture?.(e.pointerId);e.preventDefault()});
-  canvas.addEventListener('pointerup',e=>{if(camera.pointerId!==e.pointerId)return;const wasMoved=camera.moved;camera.dragging=false;camera.pointerId=null;if(wasMoved)return;if(paused||gameOver||!selected)return;const r=canvas.getBoundingClientRect(),d=dims(),p=tileAtWorld(e.clientX-r.left,e.clientY-r.top,d);if(!p)return;const old=cellsWorld(p.x,p.y);if(old){if(old.type==='core')notify('Command core protected');else if(old.type==='belt'){old.dir=(old.dir+1)%4;notify('Conveyor rotated')}else notify('Tile occupied');return}const tileKind=getInfiniteTerrain(p.x,p.y);if(selected==='drill'&&!['copper','iron','gold','crystal','uranium','coal'].includes(tileKind)){notify('Extractor must sit on an ore seam');return}const def=defs.find(d=>d.id===selected);if(!costCan(def.cost)){notify('Insufficient materials');return}spend(def.cost);addBuildingWorld(p.x,p.y,selected,rotation);notify(`${def.name} deployed`)});
+  canvas.addEventListener('pointerup',e=>{if(camera.pointerId!==e.pointerId)return;const wasMoved=camera.moved;camera.dragging=false;camera.pointerId=null;if(wasMoved)return;if(paused||gameOver||!selected)return;const r=canvas.getBoundingClientRect(),d=dims(),p=tileAtWorld(e.clientX-r.left,e.clientY-r.top,d);if(!p)return;const old=cellsWorld(p.x,p.y);if(old){if(old.type==='core')notify('Command core protected');else if(old.type==='belt'){old.dir=(old.dir+1)%4;notify('Conveyor rotated')}else notify('Tile occupied');return}const tileKind=getInfiniteTerrain(p.x,p.y);if(selected==='drill'&&!['copper','iron','platinum','gold','crystal','uranium','coal'].includes(tileKind)){notify('Extractor must sit on an ore seam');return}const def=defs.find(d=>d.id===selected);if(!costCan(def.cost)){notify('Insufficient materials');return}spend(def.cost);addBuildingWorld(p.x,p.y,selected,rotation);notify(`${def.name} deployed`)});
   canvas.addEventListener('pointercancel',()=>{camera.dragging=false;camera.pointerId=null});
   canvas.addEventListener('contextmenu',e=>{e.preventDefault();const r=canvas.getBoundingClientRect(),d=dims(),p=tileAtWorld(e.clientX-r.left,e.clientY-r.top,d);if(!p)return;const b=cellsWorld(p.x,p.y);if(b&&b.type!=='core'){setBuildingWorld(p.x,p.y,null);notify('Structure dismantled')}else{notify(`WORLD ${p.x}, ${p.y}`)}});
 const dirs=[[1,0],[0,1],[-1,0],[0,-1]];
@@ -94,7 +94,7 @@ function sim(dt){
 
   for(let wy=Math.floor(camera.y)-1;wy<Math.ceil(camera.y+ROWS+1);wy++)for(let wx=Math.floor(camera.x)-1;wx<Math.ceil(camera.x+COLS+1);wx++){
    const b=cellsWorld(wx,wy);if(!b)continue;b.timer=(b.timer||0)+dt;
-   if(b.type==='drill'&&b.timer>=2&&!b.buffer){b.timer=0;const kind=getInfiniteTerrain(wx,wy);if(['copper','iron','gold','crystal','uranium','coal'].includes(kind))b.buffer=kind==='copper'||kind==='iron'?kind:'plates'}
+   if(b.type==='drill'&&b.timer>=2&&!b.buffer){b.timer=0;const kind=getInfiniteTerrain(wx,wy);if(['copper','iron','platinum','gold','crystal','uranium','coal'].includes(kind))b.buffer=kind==='copper'||kind==='iron'?kind:'plates'}
    if(b.type==='smelter'&&b.timer>=3&&b.buffer){b.timer=0;b.buffer='plates'}
    if(b.type==='turret'&&b.timer>=.8&&inventory.plates>0){b.timer=0;let target=null,targetDist=6;for(const e of enemies){const d=Math.hypot(e.x-(wx+.5),e.y-(wy+.5));if(d<targetDist){target=e;targetDist=d}}if(target){inventory.plates--;target.hp--;shots.push({x:wx+.5,y:wy+.5,tx:target.x,ty:target.y,t:.18});if(target.hp<=0){const i=enemies.indexOf(target);if(i>=0){enemies.splice(i,1);kills++}}}}
   }
@@ -132,14 +132,42 @@ function updateUI(){for(const [id,key]of [['copper','copper'],['iron','iron'],['
 const terrainTextures=new Map();
 function terrainTexture(kind){
  if(terrainTextures.has(kind))return terrainTextures.get(kind);
- const c=document.createElement('canvas');c.width=c.height=48;const x=c.getContext('2d');
- const palette={plain:['#4b5a50','#65745f'],hill:['#65715f','#7d8568'],mountain:['#59665d','#879080'],rock:['#59665d','#728076'],cave:['#26312d','#34423b'],stone:['#3e4a44','#59655e'],copper:['#775f43','#d29a61'],iron:['#69766d','#c0cbc4'],gold:['#a58d50','#d6bd67'],crystal:['#57999a','#78c9c5'],uranium:['#73884c','#b6d56c'],coal:['#303936','#69715f'],aquifer:['#31565b','#4d8285'],bedrock:['#29352f','#46544c']};
- const p=palette[kind]||palette.plain;x.fillStyle=p[0];x.fillRect(0,0,48,48);
- for(let i=0;i<18;i++){const q=(i*73+(kind.length*197))&255;const px=(q*37)%48,py=(q*61)%48;x.fillStyle=i%3===0?p[1]:kind==='aquifer'?'#66a4a3':'#ffffff18';x.globalAlpha=i%3===0?.62:.18;x.fillRect(px,py,i%4+2,i%5+1)}
+ const c=document.createElement('canvas');c.width=c.height=96;const x=c.getContext('2d');
+ const palettes={plain:['#26372f','#526158','#9a7049'],hill:['#334139','#69705a','#b18a4e'],mountain:['#29332f','#59645f','#87958d'],rock:['#2d3733','#667068','#9aa29a'],cave:['#18231f','#26382f','#3d5047'],stone:['#202b27','#45544d','#68776f'],copper:['#352c28','#77523a','#ff9a45'],iron:['#2a3030','#657078','#d5dde0'],platinum:['#30383d','#8d9aa1','#edfaff'],gold:['#4a3d26','#a98948','#ffe19a'],crystal:['#173837','#4d8582','#91fff1'],uranium:['#27351e','#718b50','#c9ff63'],coal:['#171c1b','#303936','#69756f'],aquifer:['#183437','#397174','#75cfcc'],bedrock:['#1c2623','#35443e','#59665f']};
+ const p=palettes[kind]||palettes.plain;
+ x.fillStyle=p[0];x.fillRect(0,0,96,96);
+ // Fine metallic/concrete grain, kept sparse and local to avoid mobile noise.
+ for(let i=0;i<160;i++){
+  const n=(i*47+(kind.length*83))&255,r=(i*151+(kind.length*29))&255;
+  x.fillStyle=i%11===0?'#c8d7c0':i%9===0?'#0d1714':'#aebcaf';x.globalAlpha=i%11===0?.22:.055;
+  x.fillRect((n*37)%96,(r*61)%96, i%7===0?3:1, i%5===0?2:1);
+ }
  x.globalAlpha=1;
- if(['copper','iron','gold','crystal','uranium','coal'].includes(kind)){x.fillStyle=p[1];for(let i=0;i<4;i++){const px=(13+i*9)%44,py=(7+i*7)%44;x.beginPath();x.moveTo(px,py+5);x.lineTo(px+5,py);x.lineTo(px+9,py+4);x.lineTo(px+6,py+9);x.closePath();x.fill()}}
- if(kind==='mountain'||kind==='hill'||kind==='rock'){x.strokeStyle='#aab39e55';x.lineWidth=1;x.beginPath();x.moveTo(4,42);x.lineTo(18,14);x.lineTo(29,34);x.lineTo(44,10);x.stroke()}
- if(kind==='cave'||kind==='aquifer'){x.fillStyle=kind==='cave'?'#171f1b':'#79adb055';for(let i=0;i<3;i++){x.beginPath();x.arc(8+i*17,39-(i%2)*8,5+i%2,Math.PI,Math.PI*2);x.fill()}}
+ // Panel seams and ambient-occlusion channels.
+ x.strokeStyle='#111917';x.lineWidth=3;x.beginPath();x.moveTo(0,47);x.lineTo(96,47);x.moveTo(47,0);x.lineTo(47,96);x.stroke();
+ x.strokeStyle='#82948a55';x.lineWidth=1;x.beginPath();x.moveTo(1,45);x.lineTo(95,45);x.moveTo(45,1);x.lineTo(45,95);x.stroke();
+ // Scratches, rivets and restrained rust.
+ for(let i=0;i<5;i++){const y=8+i*19,x1=6+i*7;x.strokeStyle=i%2?'#b0a89755':'#0b100e99';x.lineWidth=i%2?1:2;x.beginPath();x.moveTo(x1,y);x.lineTo(x1+18+(i*3),y+(i%3));x.stroke()}
+ for(let yy=0;yy<96;yy+=48)for(let xx=0;xx<96;xx+=48){x.fillStyle='#101713';x.beginPath();x.arc(xx+5,yy+5,2.1,0,7);x.fill();x.fillStyle='#87968d';x.beginPath();x.arc(xx+4.4,yy+4.4,.7,0,7);x.fill()}
+ if(kind==='plain'||kind==='hill'||kind==='mountain'||kind==='rock'||kind==='stone'||kind==='bedrock'){
+  x.fillStyle='#5d3d2d55';for(let i=0;i<4;i++){x.beginPath();x.arc((31+i*17)%90,(24+i*13)%88,1+i%3,0,7);x.fill()}
+ }
+ if(['copper','iron','platinum','gold','crystal','uranium','coal'].includes(kind)){
+  const ore={copper:['#ff9a45','#b64e24','#ffd39a'],iron:['#d5dde0','#7f8990','#ffffff'],platinum:['#edfaff','#91a4ad','#c9eaff'],gold:['#ffe19a','#ad8948','#fff3b0'],crystal:['#91fff1','#49aaa3','#d0fff6'],uranium:['#c9ff63','#718f47','#efffbb'],coal:['#69756f','#252b29','#9ba7a0']}[kind];
+  // Mineral cluster: dark extrusion, bright faceted edges and a small emissive core.
+  for(let i=0;i<5;i++){const cx=24+(i*19)%58,cy=24+(i*31)%56,s=8+(i%3)*3;
+   x.fillStyle='#101715b8';x.beginPath();x.moveTo(cx-s*.8,cy+s*.5);x.lineTo(cx-s*.25,cy-s*.9);x.lineTo(cx+s*.65,cy-s*.55);x.lineTo(cx+s*.9,cy+s*.35);x.lineTo(cx+s*.15,cy+s*.85);x.closePath();x.fill();
+   x.fillStyle=ore[0];x.beginPath();x.moveTo(cx-s*.55,cy+s*.35);x.lineTo(cx-s*.15,cy-s*.65);x.lineTo(cx+s*.55,cy-s*.35);x.lineTo(cx+s*.35,cy+s*.45);x.closePath();x.fill();
+   x.fillStyle=ore[2];x.globalAlpha=.85;x.beginPath();x.moveTo(cx-s*.15,cy-s*.65);x.lineTo(cx+s*.55,cy-s*.35);x.lineTo(cx+s*.05,cy-s*.05);x.closePath();x.fill();x.globalAlpha=1;
+   x.fillStyle=ore[1];x.beginPath();x.moveTo(cx-s*.55,cy+s*.35);x.lineTo(cx+s*.05,cy-s*.05);x.lineTo(cx+s*.35,cy+s*.45);x.closePath();x.fill();
+  }
+  if(kind==='copper'||kind==='crystal'||kind==='uranium'||kind==='platinum'){x.shadowColor=ore[0];x.shadowBlur=5;x.strokeStyle=ore[2];x.lineWidth=1.2;x.beginPath();x.moveTo(21,69);x.lineTo(39,54);x.lineTo(52,61);x.lineTo(72,39);x.stroke();x.shadowBlur=0}
+ }
+ if(kind==='cave'||kind==='aquifer'||kind==='bedrock'){
+  x.fillStyle=kind==='aquifer'?'#67c6c088':'#05080766';for(let i=0;i<3;i++){x.beginPath();x.ellipse(18+i*30,72-(i%2)*18,18,8,(i%2)*.5,Math.PI,Math.PI*2);x.fill()}
+ }
+ // Soft neon rim on selected sci-fi terrain without washing out readability.
+ const glow=x.createLinearGradient(0,0,96,96);glow.addColorStop(0,'#a4ff9a15');glow.addColorStop(.5,'#69b79a05');glow.addColorStop(1,'#00000000');x.fillStyle=glow;x.fillRect(0,0,96,96);
  terrainTextures.set(kind,ctx.createPattern(c,'repeat'));return terrainTextures.get(kind);
 }
 
@@ -149,7 +177,6 @@ function draw(){
  for(let wy=startY;wy<endY;wy++)for(let wx=startX;wx<endX;wx++){
   const sx=d.ox+(wx-camera.x)*d.tile,sy=d.oy+(wy-camera.y)*d.tile;if(sx+d.tile<0||sy+d.tile<0||sx>d.w||sy>d.h)continue;
   const kind=getInfiniteTerrain(wx,wy);ctx.fillStyle=terrainTexture(kind);ctx.fillRect(sx,sy,d.tile+.5,d.tile+.5);ctx.strokeStyle='#1e2924';ctx.lineWidth=1;ctx.strokeRect(sx,sy,d.tile,d.tile);
-  if(['copper','iron','gold','crystal','uranium','coal'].includes(kind)){ctx.fillStyle=kind==='copper'?'#d29a61':kind==='iron'?'#c0cbc4':kind==='gold'?'#d6bd67':kind==='crystal'?'#78c9c5':kind==='uranium'?'#b6d56c':'#1e2523';ctx.beginPath();ctx.arc(sx+d.tile*.5,sy+d.tile*.5,d.tile*.12,0,Math.PI*2);ctx.fill()}
  }
  for(let wy=startY;wy<endY;wy++)for(let wx=startX;wx<endX;wx++){const b=cellsWorld(wx,wy);if(!b)continue;const cx=d.ox+(wx-camera.x+.5)*d.tile,cy=d.oy+(wy-camera.y+.5)*d.tile,s=d.tile*.7;ctx.save();ctx.translate(cx,cy);
   ctx.fillStyle=b.type==='core'?'#b9e36b':b.type==='belt'?'#4b5c4d':b.type==='drill'?'#59665a':b.type==='smelter'?'#637164':b.type==='turret'?'#637163':'#859084';ctx.fillRect(-s*.46,-s*.46,s*.92,s*.92);ctx.strokeStyle=b.type==='core'?'#eff4c7':'#26352d';ctx.lineWidth=2;ctx.strokeRect(-s*.48,-s*.48,s*.96,s*.96);
@@ -177,6 +204,7 @@ function terrainAt(wx,wy,layer=0){
   if(z===1&&strata>.84)return 'aquifer';
   if(z<=2)return strata>.72?'iron':strata>.43?'copper':strata<.12?'coal':'stone';
   if(z<=5)return strata>.82?'crystal':strata>.64?'gold':strata>.48?'coal':strata>.30?'copper':strata<.16?'aquifer':'stone';
+  if(z>=7&&strata>.91)return 'platinum';
   return strata>.86?'uranium':strata>.76?'crystal':strata>.58?'gold':strata>.28?'coal':'stone';
  }
  const h=broad*.72+detail*.18+ridge*.28-ravine*.18;
@@ -187,6 +215,7 @@ function terrainAt(wx,wy,layer=0){
  const ore=fractNoise(wx/7+500,wy/7+500);
  if(ore>.88)return 'copper';
  if(ore<.09)return 'iron';
+ if(ridge>.82&&broad>.62&&detail>.74)return 'platinum';
  return 'plain';
 }
 function generateChunk(cx,cy,layer=0){
