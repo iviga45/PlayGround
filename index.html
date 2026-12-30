@@ -224,7 +224,7 @@ function generateChunk(cx,cy,layer=0){
  for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++)grid[y][x]=terrainAt(cx*COLS+x,cy*ROWS+y,layer);
  chunkCache.set(key,grid);return grid;
 }
-function getInfiniteTerrain(wx,wy){if(wx>=0&&wx<COLS&&wy>=0&&wy<ROWS)return getTerrain(wx,wy);const cx=Math.floor(wx/COLS),cy=Math.floor(wy/ROWS),lx=((wx%COLS)+COLS)%COLS,ly=((wy%ROWS)+ROWS)%ROWS;return generateChunk(cx,cy,activeLayer)[ly][lx]}
+function getInfiniteTerrain(wx,wy){const cx=Math.floor(wx/COLS),cy=Math.floor(wy/ROWS),lx=((wx%COLS)+COLS)%COLS,ly=((wy%ROWS)+ROWS)%ROWS;return generateChunk(cx,cy,activeLayer)[ly][lx]}
 
 canvas.addEventListener('contextmenu',e=>{e.preventDefault();const r=canvas.getBoundingClientRect(),menu=document.getElementById('contextMenu');menu.style.left=`${Math.min(e.clientX,innerWidth-190)}px`;menu.style.top=`${Math.min(e.clientY,innerHeight-150)}px`;menu.classList.add('open')});
 document.getElementById('contextMenu').onclick=e=>{const a=e.target.dataset.action;if(!a)return;document.getElementById('contextMenu').classList.remove('open');if(a==='cancel')selected='';if(a==='rotate'){rotation=(rotation+1)%4;notify(`Direction: ${['EAST','SOUTH','WEST','NORTH'][rotation]}`)}if(a==='dismantle'){const r=canvas.getBoundingClientRect(),d=dims(),p=tileAtWorld(mouse.x,mouse.y,d);const b=cellsWorld(p.x,p.y);if(b&&b.type!=='core'){setBuildingWorld(p.x,p.y,null);notify('Structure dismantled')}}buildButtons()};
