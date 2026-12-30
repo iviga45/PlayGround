@@ -25,7 +25,7 @@ app.innerHTML = `
     <div class="hotbar" id="hotbar"></div>
     <div class="build-dock"><div class="dock-tabs" id="dockTabs"><button class="active" data-tab="build">▥<span>Строить</span></button><button data-tab="logistics">⇢<span>Логистика</span></button><button data-tab="power">ϟ<span>Энергия</span></button><button data-tab="defense">⬡<span>Оборона</span></button><button data-tab="other">◇<span>Прочее</span></button></div><div class="build-drawer" id="buildDrawer"></div></div>
   </div>
-  <div class="mobile-controls"><div class="joystick" id="joystick"><i></i></div><div class="mobile-quick"><button id="mobileRotate">↻</button><button id="mobileBuild">⌂</button></div></div>
+  <div class="mobile-controls"><div class="joystick" id="joystick" aria-label="Управление камерой"><i></i></div><div class="mobile-quick"><button id="mobileRotate" type="button" aria-label="Повернуть постройку" title="Повернуть постройку">↻</button><button id="mobileZoomIn" type="button" aria-label="Приблизить" title="Приблизить">＋</button><button id="mobileZoomOut" type="button" aria-label="Отдалить" title="Отдалить">−</button><button id="mobileBuild" type="button" aria-label="Открыть строительство" title="Открыть строительство">⌂</button></div></div>
 </div>`;
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -83,7 +83,7 @@ const researched=new Set(['industry','power','logistics']);
 renderBuild();$$('#dockTabs button').forEach(b=>b.onclick=()=>{$$('#dockTabs button').forEach(x=>x.classList.remove('active'));b.classList.add('active');activeTab=b.dataset.tab;selectedBuild=null;preview.visible=false;renderBuild()});
 const preview=new THREE.Group();const previewBase=new THREE.Mesh(new THREE.BoxGeometry(4.4,.16,4.4),new THREE.MeshBasicMaterial({color:0x57e876,transparent:true,opacity:.3,wireframe:true}));preview.add(previewBase);const previewCore=new THREE.Mesh(new THREE.BoxGeometry(2.6,1.4,2.6),new THREE.MeshBasicMaterial({color:0x57e876,transparent:true,opacity:.18}));previewCore.position.y=.8;preview.add(previewCore);scene.add(preview);preview.visible=false;let previewValid=false,previewPoint=new THREE.Vector3();
 const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();let hoverBuilding=null,dragging=false,dragStart=null,lastPointer=null;
-const activePointers=new Map();let pinchStart=null,pinchPanning=false;
+const activePointers=new Map();let pinchStart=null,pinchPanning=false,gestureHadMulti=false,touchMoved=false;
 function screenRay(e){const r=canvas.getBoundingClientRect();pointer.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height*2-1));raycaster.setFromCamera(pointer,camera)}
 function affordable(type){return Object.entries(costs[type]||{}).every(([id,n])=>(resources[id]||0)>=n)}
 function spend(type){if(!affordable(type)){notify('Недостаточно ресурсов для строительства');return false}for(const [id,n] of Object.entries(costs[type]||{}))resources[id]-=n;syncResources();return true}
@@ -95,10 +95,11 @@ function selectStructure(g){selectedObject=g;const d=g.userData;$('#selectedName
 function handlePointerDown(e){
   if(e.pointerType==='mouse'&&e.button!==0)return;
   activePointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  canvas.setPointerCapture?.(e.pointerId);e.preventDefault();
-  if(e.pointerType==='touch'&&activePointers.size===1){dragging=true;dragStart={x:e.clientX,y:e.clientY};lastPointer={x:e.clientX,y:e.clientY};pinchStart=null}
-  else if(e.pointerType==='touch'&&activePointers.size===2){
-    dragging=false;pinchPanning=false;const points=[...activePointers.values()];
+  try{canvas.setPointerCapture(e.pointerId)}catch{}
+  e.preventDefault();
+  if(e.pointerType==='touch'&&activePointers.size===1){dragging=true;dragStart={x:e.clientX,y:e.clientY};lastPointer={x:e.clientX,y:e.clientY};pinchStart=null;pinchPanning=false;gestureHadMulti=false;touchMoved=false}
+  else if(e.pointerType==='touch'&&activePointers.size>=2){
+    dragging=false;gestureHadMulti=true;touchMoved=true;const points=[...activePointers.values()].slice(0,2);
     pinchStart={distance:Math.hypot(points[1].x-points[0].x,points[1].y-points[0].y),center:{x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2},cameraDistance};
   }else if(e.pointerType==='mouse'){dragging=true;dragStart={x:e.clientX,y:e.clientY};lastPointer={x:e.clientX,y:e.clientY}}
 }
@@ -109,27 +110,33 @@ function handlePointerMove(e){
     const points=[...activePointers.values()].slice(0,2),distance=Math.hypot(points[1].x-points[0].x,points[1].y-points[0].y);
     cameraDistance=Math.max(22,Math.min(82,pinchStart.cameraDistance*pinchStart.distance/Math.max(distance,1)));
     const center={x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2},dx=center.x-pinchStart.center.x,dy=center.y-pinchStart.center.y;
-    if(Math.hypot(dx,dy)>3||pinchPanning){pinchPanning=true;const scale=.016*(cameraDistance/55);target.x-=dx*scale*Math.cos(cameraAngle);target.z-=dx*scale*Math.sin(cameraAngle);target.x+=dy*scale*Math.sin(cameraAngle);target.z-=dy*scale*Math.cos(cameraAngle);pinchStart.center=center}
+    if(Math.hypot(dx,dy)>2||pinchPanning){pinchPanning=true;const scale=.016*(cameraDistance/55);target.x-=dx*scale*Math.cos(cameraAngle);target.z-=dx*scale*Math.sin(cameraAngle);target.x+=dy*scale*Math.sin(cameraAngle);target.z-=dy*scale*Math.cos(cameraAngle);pinchStart.center=center}
   }else if(dragging&&lastPointer){
     const dx=e.clientX-lastPointer.x,dy=e.clientY-lastPointer.y;
     if(e.pointerType==='touch'){
       const distance=Math.hypot(e.clientX-dragStart.x,e.clientY-dragStart.y);
-      if(distance>8){const scale=.018*(cameraDistance/55);cameraAngle-=dx*.006;target.x-=dy*Math.sin(cameraAngle)*scale*4;target.z-=dy*Math.cos(cameraAngle)*scale*4;target.x+=dx*Math.sin(cameraAngle)*scale*4;target.z-=dx*Math.cos(cameraAngle)*scale*4}
+      if(distance>8){touchMoved=true;const scale=.018*(cameraDistance/55);cameraAngle-=dx*.006;target.x-=dy*Math.sin(cameraAngle)*scale*4;target.z-=dy*Math.cos(cameraAngle)*scale*4;target.x+=dx*Math.sin(cameraAngle)*scale*4;target.z-=dx*Math.cos(cameraAngle)*scale*4}
     }else cameraAngle-=dx*.006;
     lastPointer={x:e.clientX,y:e.clientY};
   }
   screenRay(e);const hit=raycaster.intersectObjects(structures,true)[0];hoverBuilding=hit?.object.userData.building||null;if(selectedBuild)updatePreview(e);
 }
 function handlePointerUp(e){
-  const wasPinching=activePointers.size>1,moved=dragStart?Math.hypot(e.clientX-dragStart.x,e.clientY-dragStart.y):0;
-  activePointers.delete(e.pointerId);dragging=false;
-  if(wasPinching||activePointers.size>0||moved>8){dragStart=null;lastPointer=null;pinchStart=activePointers.size===1?null:pinchStart;return}
-  if(selectedBuild){screenRay(e);const hit=raycaster.intersectObject(ground)[0];if(hit){updatePreview(e);placeBuilding()}return}
-  screenRay(e);const hit=raycaster.intersectObjects(structures,true)[0];const g=hit?.object.userData.building;if(g)selectStructure(g);else if(scanMode){const found=deposits.filter(d=>!d.userData.revealed&&d.position.distanceTo(new THREE.Vector3(previewPoint.x,0,previewPoint.z))<12)[0];if(found){found.userData.revealed=true;found.visible=true;resourcesFound++;notify(`Обнаружено месторождение: ${found.userData.resource==='ore'?'железная руда':found.userData.resource==='crystal'?'кристалл':'лом'}`)}else notify('Сканирование: рядом нет сигналов');scanMode=false}
-  dragStart=null;lastPointer=null;
+  const isTouch=e.pointerType==='touch',moved=dragStart?Math.hypot(e.clientX-dragStart.x,e.clientY-dragStart.y):0;
+  const suppressTap=isTouch&&(gestureHadMulti||touchMoved||moved>8);
+  activePointers.delete(e.pointerId);
+  if(activePointers.size){
+    const remaining=[...activePointers.values()][0];dragging=true;dragStart={x:remaining.x,y:remaining.y};lastPointer={x:remaining.x,y:remaining.y};pinchStart=null;return;
+  }
+  dragging=false;pinchStart=null;
+  if((isTouch&&suppressTap)||(!isTouch&&moved>8)){dragStart=null;lastPointer=null;gestureHadMulti=false;touchMoved=false;return}
+  if(selectedBuild){screenRay(e);const hit=raycaster.intersectObject(ground)[0];if(hit){updatePreview(e);placeBuilding()}dragStart=null;lastPointer=null;gestureHadMulti=false;touchMoved=false;return}
+  screenRay(e);const groundHit=raycaster.intersectObject(ground)[0];const hit=raycaster.intersectObjects(structures,true)[0];const g=hit?.object.userData.building;
+  if(g)selectStructure(g);else if(scanMode){const point=groundHit?.point||target;const found=deposits.filter(d=>!d.userData.revealed&&d.position.distanceTo(new THREE.Vector3(point.x,0,point.z))<12).sort((a,b)=>a.position.distanceToSquared(point)-b.position.distanceToSquared(point))[0];if(found){found.userData.revealed=true;found.visible=true;resourcesFound++;notify(`Обнаружено месторождение: ${found.userData.resource==='ore'?'железная руда':found.userData.resource==='crystal'?'кристалл':'лом'}`)}else notify('Сканирование: рядом нет сигналов');scanMode=false}
+  dragStart=null;lastPointer=null;gestureHadMulti=false;touchMoved=false;
 }
-function handlePointerCancel(e){activePointers.delete(e.pointerId);dragging=false;dragStart=null;lastPointer=null;if(activePointers.size<2)pinchStart=null}
-canvas.addEventListener('pointerdown',handlePointerDown,{passive:false});canvas.addEventListener('pointermove',handlePointerMove,{passive:false});canvas.addEventListener('pointerup',handlePointerUp);canvas.addEventListener('pointercancel',handlePointerCancel);
+function handlePointerCancel(e){if(!activePointers.has(e.pointerId))return;activePointers.delete(e.pointerId);dragging=false;dragStart=null;lastPointer=null;pinchStart=null;gestureHadMulti=true;if(!activePointers.size){gestureHadMulti=false;touchMoved=false}}
+canvas.addEventListener('pointerdown',handlePointerDown,{passive:false});canvas.addEventListener('pointermove',handlePointerMove,{passive:false});canvas.addEventListener('pointerup',handlePointerUp);canvas.addEventListener('pointercancel',handlePointerCancel);canvas.addEventListener('lostpointercapture',handlePointerCancel);
 addEventListener('keydown',e=>{if(e.key.toLowerCase()==='r'&&selectedBuild){rotation=(rotation+Math.PI/2)%(Math.PI*2);preview.rotation.y=rotation}if(e.key==='Escape'){selectedBuild=null;preview.visible=false;$('#modal').classList.remove('open')}});
 $('#selectionClose').onclick=()=>$('#selectionCard').classList.remove('show');$('#upgradeBtn').onclick=()=>upgradeSelected();$('#demolishBtn').onclick=()=>demolishSelected();
 function upgradeSelected(){if(!selectedObject)return;const d=selectedObject.userData;const costIron=45*d.level,costGear=2*d.level;if(resources.iron<costIron||resources.gear<costGear){notify(`Нужно ${costIron} железа и ${costGear} шестерни`);return}resources.iron-=costIron;resources.gear-=costGear;d.level++;d.maxHp+=25;d.hp=d.maxHp;d.efficiency=1+(d.level-1)*.22;const module=box(selectedObject,[.65,.65,.65],[1.45,2.4,1.45],d.level%2?shared.orange:shared.blue);module.userData.building=selectedObject;selectStructure(selectedObject);syncResources();notify(`${labels[d.type]} улучшен до уровня ${d.level}`)}
@@ -181,13 +188,21 @@ $('#menuBtn').onclick=()=>renderPanel('menuPanel');
 $('#questToggle').onclick=()=>$('#questList').classList.toggle('collapsed');
 
 $('#mobileRotate').onclick=()=>{if(selectedBuild){rotation=(rotation+Math.PI/2)%(Math.PI*2);preview.rotation.y=rotation}else notify('Сначала выберите постройку')};
-$('#mobileBuild').onclick=()=>$('.bottom-ui').classList.toggle('mobile-open');
+$('#mobileZoomIn').onclick=()=>{cameraDistance=Math.max(22,cameraDistance-5)};
+$('#mobileZoomOut').onclick=()=>{cameraDistance=Math.min(82,cameraDistance+5)};
+const bottomUI=$('.bottom-ui'),mobileBuildButton=$('#mobileBuild');
+mobileBuildButton.onclick=()=>{const open=bottomUI.classList.toggle('mobile-open');mobileBuildButton.textContent=open?'×':'⌂';mobileBuildButton.setAttribute('aria-label',open?'Закрыть строительство':'Открыть строительство');mobileBuildButton.title=open?'Закрыть строительство':'Открыть строительство'};
 
 let joy=null;
-const joystick=$('#joystick');joystick?.addEventListener('pointerdown',e=>{joy={x:e.clientX,y:e.clientY};joystick.setPointerCapture?.(e.pointerId);e.preventDefault();});
-joystick?.addEventListener('pointermove',e=>{if(!joy)return;let dx=e.clientX-joy.x,dy=e.clientY-joy.y;const l=Math.hypot(dx,dy);if(l>32){dx*=32/l;dy*=32/l}joystick.querySelector('i').style.transform=`translate(${dx}px,${dy}px)`;cameraAngle+=dx*.012;target.x-=dy*Math.sin(cameraAngle)*.025;target.z-=dy*Math.cos(cameraAngle)*.025});
-joystick?.addEventListener('pointerup',()=>{joy=null;joystick.querySelector('i').style.transform='translate(0,0)'});
+const joystick=$('#joystick'),joyKnob=joystick?.querySelector('i');
+function resetJoystick(){joy=null;if(joyKnob)joyKnob.style.transform='translate(0,0)'}
+joystick?.addEventListener('pointerdown',e=>{if(e.button!==undefined&&e.button!==0)return;joy={pointerId:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};try{joystick.setPointerCapture(e.pointerId)}catch{}e.preventDefault();e.stopPropagation()});
+joystick?.addEventListener('pointermove',e=>{if(!joy||joy.pointerId!==e.pointerId)return;let dx=e.clientX-joy.x,dy=e.clientY-joy.y;const l=Math.hypot(dx,dy);if(l>30){dx*=30/l;dy*=30/l}joy.dx=dx/30;joy.dy=dy/30;if(joyKnob)joyKnob.style.transform=`translate(${dx}px,${dy}px)`;e.preventDefault()});
+joystick?.addEventListener('pointerup',e=>{if(joy?.pointerId===e.pointerId)resetJoystick()});
+joystick?.addEventListener('pointercancel',e=>{if(joy?.pointerId===e.pointerId)resetJoystick()});
+joystick?.addEventListener('lostpointercapture',e=>{if(joy?.pointerId===e.pointerId)resetJoystick()});
+function updateJoystick(dt){if(!joy||paused)return;const x=Math.abs(joy.dx)<.12?0:joy.dx,y=Math.abs(joy.dy)<.12?0:joy.dy;cameraAngle-=x*1.5*dt;const speed=13*(cameraDistance/49);target.x-=y*Math.sin(cameraAngle)*speed*dt;target.z-=y*Math.cos(cameraAngle)*speed*dt}
 
 const clock=new THREE.Clock();let uiAccumulator=0;
-function animate(){requestAnimationFrame(animate);const dt=Math.min(.05,clock.getDelta());const t=clock.elapsedTime;if(!paused){simAccumulator+=dt;if(simAccumulator>=1){simAccumulator-=1;productionTick()}productionTimer+=dt;if(productionTimer>=.12){productionTimer-=.12;combatTick(.12)}waveTimer-=dt;if(waveTimer<=0){spawnEnemy();waveTimer=Math.max(22,48-enemyWave*3)}updateClock(dt);updateWeather(dt);updateCables();animateEffects(t,dt);uiAccumulator+=dt;if(uiAccumulator>.5){uiAccumulator-=.5;drawMinimap();if(selectedObject)selectStructure(selectedObject)}}updateCamera();renderer.render(scene,camera)}
+function animate(){requestAnimationFrame(animate);const dt=Math.min(.05,clock.getDelta());const t=clock.elapsedTime;if(!paused){simAccumulator+=dt;if(simAccumulator>=1){simAccumulator-=1;productionTick()}productionTimer+=dt;if(productionTimer>=.12){productionTimer-=.12;combatTick(.12)}waveTimer-=dt;if(waveTimer<=0){spawnEnemy();waveTimer=Math.max(22,48-enemyWave*3)}updateClock(dt);updateWeather(dt);updateCables();animateEffects(t,dt);uiAccumulator+=dt;if(uiAccumulator>.5){uiAccumulator-=.5;drawMinimap();if(selectedObject)selectStructure(selectedObject)}}updateJoystick(dt);updateCamera();renderer.render(scene,camera)}
 animate();
